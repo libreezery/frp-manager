@@ -1,0 +1,111 @@
+/* ==================== 设计 token（全项目唯一配色来源） ====================
+ * 配色取自参考图：深青蓝主调 + 灰蓝中性 + 干枯玫瑰粉点缀 + 暖白底。
+ * 页面/组件只允许引用 var(--c-xxx)，禁止写色值字面量。
+ * 改动本文件即全局换肤；naive-ui 的 themeOverrides 见 src/styles/naiveTheme.js，需与这里同步。
+ */
+
+:root {
+  /* ---- 品牌主色（图片主调 深青蓝） ---- */
+  --c-brand-900: #1b2d36;
+  --c-brand-800: #253c47;
+  --c-brand-700: #2e5265;
+  --c-brand-600: #3f6b83;
+  --c-brand-500: #498098;
+  --c-brand-400: #5f98b0;
+  --c-brand-300: #a9c7d3;
+  --c-brand-200: #cfe0e7;
+  --c-brand-100: #e4eef2;
+  --c-brand-050: #f1f7f9;
+
+  /* ---- 点缀色（图片粉调，仅用于强调/高亮，不做大面积铺色） ---- */
+  --c-rose-600: #b96e80;
+  --c-rose-500: #c77f8f;
+  --c-rose-400: #daa2ac;
+  --c-rose-300: #e2aeb9;
+  --c-rose-200: #eecdd5;
+  --c-rose-100: #f6e2e6;
+  --c-rose-050: #fbf0f2;
+
+  /* ---- 中性色（图片灰蓝 + 暖白） ---- */
+  --c-ink-900: #132229;
+  --c-ink-800: #1c2f37;
+  --c-ink-700: #2b4048;
+  --c-text: #17262c;
+  --c-text-secondary: #5f7080;
+  --c-text-muted: #8a98a6;
+  --c-text-inverse: #eef3f5;
+  --c-text-inverse-dim: #b9c8cf;
+
+  --c-border: #e6eaee;
+  --c-border-strong: #d9dee4;
+  --c-divider: #eef1f4;
+
+  --c-bg: #f6f4f3;
+  --c-bg-sunken: #efeceb;
+  --c-surface: #ffffff;
+  --c-surface-soft: #fafbfc;
+  --c-sand: #f3eae6;
+
+  /* ---- 语义色 ---- */
+  --c-success: #2e8b72;
+  --c-success-bg: #e7f4f0;
+  --c-warning: #c08a3e;
+  --c-warning-bg: #fbf2e2;
+  --c-danger: #c2566a;
+  --c-danger-bg: #fbe9ec;
+  --c-info: var(--c-brand-500);
+  --c-info-bg: var(--c-brand-100);
+
+  /* ---- 渐变 / 光影 ---- */
+  --g-brand: linear-gradient(135deg, #1b2d36 0%, #253c47 38%, #3f6b83 100%);
+  --g-brand-soft: linear-gradient(135deg, #2e5265 0%, #498098 100%);
+  --g-rose: linear-gradient(135deg, #c77f8f 0%, #e2aeb9 100%);
+  --g-hero: linear-gradient(120deg, #253c47 0%, #3f6b83 52%, #5f98b0 100%);
+  --g-surface-fade: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
+
+  --shadow-xs: 0 1px 2px rgba(19, 34, 41, 0.06);
+  --shadow-sm: 0 1px 2px rgba(19, 34, 41, 0.05), 0 2px 8px -4px rgba(19, 34, 41, 0.12);
+  --shadow-md: 0 2px 4px rgba(19, 34, 41, 0.04), 0 10px 24px -14px rgba(19, 34, 41, 0.22);
+  --shadow-lg: 0 4px 8px rgba(19, 34, 41, 0.05), 0 24px 48px -24px rgba(19, 34, 41, 0.3);
+  --shadow-brand: 0 12px 28px -14px rgba(37, 60, 71, 0.55);
+
+  /* ---- 圆角 ---- */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+
+  /* ---- 间距 ---- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+
+  /* ---- 尺寸 ---- */
+  --h-topbar: 64px;
+  --w-sidebar: 248px;
+  --w-content-max: 1280px;
+
+  /* ---- 字体 ---- */
+  --font-sans: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Segoe UI",
+    system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+  --fs-3xl: 36px;
+
+  --z-topbar: 100;
+  --z-drawer: 900;
+  --z-toast: 1000;
+}
