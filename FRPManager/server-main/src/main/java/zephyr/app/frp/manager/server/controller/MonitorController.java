@@ -12,10 +12,11 @@ import zephyr.app.frp.manager.server.service.MonitorService;
 /**
  * 运行监控接口（需登录，只读）。
  *
- * GET /api/monitor/overview            frps 面板概况 + 代理运行状态 + 统计
- * GET /api/monitor/traffic?name=xxx    单个代理的按天流量
+ * GET /api/monitor/overview                frps 面板概况 + 代理运行状态 + 统计
+ * GET /api/monitor/traffic?name=xxx        单个代理的按天流量
  *
  * 说明：数据来自 frps 内置面板（webServer 段），管理台不另存副本；
+ * 目标可以是本机运行中的 frps 实例（profileId），也可以是已配置的远程端（remoteId）。
  * 面板没开或 frps 没跑时返回 available=false 与原因，不抛 500。
  *
  * @author BREEZE
@@ -30,16 +31,20 @@ public class MonitorController {
         this.monitorService = monitorService;
     }
 
-    /** 监控总览；profileId 可指定查看哪个运行中的 frps 实例 */
+    /** 监控总览；profileId 指定本机运行实例，remoteId 指定已配置的远程端 */
     @GetMapping("/overview")
     public AppResponse<MonitorOverviewDTO> overview(
-            @RequestParam(required = false) Long profileId) {
-        return AppResponse.success(monitorService.overview(profileId));
+            @RequestParam(required = false) Long profileId,
+            @RequestParam(required = false) Long remoteId) {
+        return AppResponse.success(monitorService.overview(profileId, remoteId));
     }
 
-    /** 单个代理的日流量趋势 */
+    /** 单个代理的日流量趋势（远程端要带上 remoteId，否则会去问本机实例） */
     @GetMapping("/traffic")
-    public AppResponse<TrafficTrendDTO> traffic(@RequestParam String name) {
-        return AppResponse.success(monitorService.traffic(name));
+    public AppResponse<TrafficTrendDTO> traffic(
+            @RequestParam String name,
+            @RequestParam(required = false) Long profileId,
+            @RequestParam(required = false) Long remoteId) {
+        return AppResponse.success(monitorService.traffic(name, profileId, remoteId));
     }
 }

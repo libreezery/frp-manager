@@ -173,8 +173,9 @@ export const ProfileApi = {
 
   /**
    * POST /api/profiles/config/parse —— 把本地配置文件（toml/json）解析成 JSON 结构。
-   * 用于「用表单编辑」：把外部配置接管到表单，原文件不会被修改。
-   * 返回 { config, configPath, format }
+   * 用于「用表单编辑」：把外部配置接管到表单，此时不写原文件；
+   * 保存时若带 writeBack=true + configPath，后端会按原格式写回该文件（覆盖前自动备份）。
+   * 返回 { config, configPath, format, writeBackSupported }
    */
   parseExternalConfig: (payload, options) =>
     handleResponse(http.post("/profiles/config/parse", payload), options),
@@ -285,20 +286,55 @@ export const ProxyApi = {
 };
 
 /* ==================== 运行监控（frps 内置面板，只读） ==================== */
+
+/**
+ * 监控目标参数：remoteId 优先（远程端），否则 profileId（本机运行实例）。
+ * 两者只能传一个，后端按这个顺序选目标。
+ */
+function monitorTargetParams({ profileId, remoteId } = {}) {
+  if (remoteId) {
+    return { remoteId };
+  }
+  return profileId ? { profileId } : {};
+}
+
 export const MonitorApi = {
   /**
    * GET /api/monitor/overview —— 面板概况 + 代理运行状态 + 统计。
-   * profileId 可指定查看哪个运行中的 frps 实例；不可用时返回 available=false + hint。
+   * profileId = 本机运行中的 frps 实例；remoteId = 已配置的远程端（服务器/docker 里的 frps）；
+   * 不可用时返回 available=false + hint。
    */
-  overview: ({ profileId } = {}, options) =>
+  overview: (target = {}, options) =>
     handleResponse(
-      http.get("/monitor/overview", { params: profileId ? { profileId } : {} }),
+      http.get("/monitor/overview", { params: monitorTargetParams(target) }),
       options
     ),
 
-  /** GET /api/monitor/traffic —— 单个代理的按天流量趋势 */
-  traffic: ({ name }, options) =>
-    handleResponse(http.get("/monitor/traffic", { params: { name } }), options),
+  /** GET /api/monitor/traffic —— 单个代理的按天流量趋势（带上目标，否则会去问本机实例） */
+  traffic: ({ name, ...target }, options) =>
+    handleResponse(
+      http.get("/monitor/traffic", { params: { name, ...monitorTargetParams(target) } }),
+      options
+    ),
+};
+
+/* ==================== 远程 frps 面板（远程端，密码不回传） ==================== */
+export const MonitorRemoteApi = {
+  /** GET /api/monitor/remotes —— 全部远程端 */
+  list: (options) => handleResponse(http.get("/monitor/remotes"), options),
+
+  /** POST /api/monitor/remotes —— 新增远程端 */
+  create: (payload, options) => handleResponse(http.post("/monitor/remotes", payload), options),
+
+  /** PUT /api/monitor/remotes/{id} —— 编辑（密码留空 = 不修改） */
+  update: (id, payload, options) =>
+    handleResponse(http.put(`/monitor/remotes/${id}`, payload), options),
+
+  /** DELETE /api/monitor/remotes/{id} —— 删除 */
+  remove: (id, options) => handleResponse(http.delete(`/monitor/remotes/${id}`), options),
+
+  /** POST /api/monitor/remotes/test —— 测试连接（失败也回 ok:false + 原因，不抛异常） */
+  test: (payload, options) => handleResponse(http.post("/monitor/remotes/test", payload), options),
 };
 
 /* ==================== 运行管理（启动/停止 frps·frpc 进程） ==================== */

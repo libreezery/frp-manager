@@ -30,15 +30,21 @@ public class MonitorOverviewDTO {
     /** 取不到时的原因 / 取到时为空串 */
     private String hint;
 
-    /** 当前查看的 frps 档案 */
+    /** 当前监控目标的类型：LOCAL（本机运行实例）/ REMOTE（远程端）；无目标时为空串 */
+    private String kind;
+
+    /** 当前查看的本机 frps 档案（REMOTE 或未选中时为空） */
     private Long profileId;
+
+    /** 当前查看的远程端 id（LOCAL 或未选中时为空） */
+    private Long remoteId;
 
     private String profileName;
 
     /** 面板地址（不含凭据），如 http://127.0.0.1:7500 */
     private String panelUrl;
 
-    /** 全部运行中的 frps 实例，供前端切换 */
+    /** 全部可选监控目标（本机运行中的实例 + 已配置的远程端），供前端切换 */
     @Builder.Default
     private List<FrpsInstanceDTO> instances = new ArrayList<>();
 

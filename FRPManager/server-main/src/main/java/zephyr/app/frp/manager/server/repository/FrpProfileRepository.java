@@ -26,6 +26,7 @@ public class FrpProfileRepository {
             .configPath(rs.getString("config_path"))
             .configMode(rs.getString("config_mode"))
             .configJson(rs.getString("config_json"))
+            .writeBack(rs.getInt("config_write_back") == 1)
             .remark(rs.getString("remark"))
             .active(rs.getInt("active") == 1)
             .createdAt(rs.getLong("created_at"))
@@ -79,17 +80,19 @@ public class FrpProfileRepository {
         jdbcTemplate.update(connection -> {
             final java.sql.PreparedStatement ps = connection.prepareStatement(
                     "INSERT INTO frp_profile (role, name, exe_path, config_path, config_mode, config_json,"
-                            + " remark, active, created_at, updated_at) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?)",
+                            + " config_write_back, remark, active, created_at, updated_at)"
+                            + " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, profile.getRole());
             ps.setString(2, profile.getName());
             ps.setString(3, profile.getConfigPath());
             ps.setString(4, profile.getConfigMode());
             ps.setString(5, profile.getConfigJson());
-            ps.setString(6, profile.getRemark());
-            ps.setInt(7, profile.isActive() ? 1 : 0);
-            ps.setLong(8, now);
+            ps.setInt(6, profile.isWriteBack() ? 1 : 0);
+            ps.setString(7, profile.getRemark());
+            ps.setInt(8, profile.isActive() ? 1 : 0);
             ps.setLong(9, now);
+            ps.setLong(10, now);
             return ps;
         }, keyHolder);
         final Number key = keyHolder.getKey();
@@ -100,9 +103,10 @@ public class FrpProfileRepository {
     public void update(FrpProfile profile, long now) {
         jdbcTemplate.update(
                 "UPDATE frp_profile SET name = ?, config_path = ?, config_mode = ?, config_json = ?,"
-                        + " remark = ?, updated_at = ? WHERE id = ?",
+                        + " config_write_back = ?, remark = ?, updated_at = ? WHERE id = ?",
                 profile.getName(), profile.getConfigPath(), profile.getConfigMode(),
-                profile.getConfigJson(), profile.getRemark(), now, profile.getId());
+                profile.getConfigJson(), profile.isWriteBack() ? 1 : 0, profile.getRemark(),
+                now, profile.getId());
     }
 
     /** 删除档案 */

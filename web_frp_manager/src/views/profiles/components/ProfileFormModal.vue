@@ -6,8 +6,10 @@
  * - 使用本地配置文件（EXTERNAL）：由 ExternalConfigPanel 负责路径、选择、上传、校验、预览；
  * - 表单配置（GENERATE）     ：ConfigGeneratorModal 用表单**新增与编辑**配置，写完回填只读预览，可存入配置库复用。
  *
- * 统一约定：GENERATE 按 MANAGED 入库（JSON 存库 → 后端原样写成 .json 配置文件）；
- * 库里旧档案的 configMode 仍可能是 MANAGED，编辑时一律按「表单生成」展示。
+ * 统一约定：GENERATE 按 MANAGED 入库（JSON 存库）；默认写管理台托管目录，
+ * 若档案原本是本地文件（「用表单编辑」接管而来），可打开「保存时写回原文件」——
+ * 后端按原格式（toml/json）覆盖那份文件（覆盖前自动备份），这样用 docker 等方式
+ * 自己启动 frp 的场景下，表单里的修改也真正生效。库里旧档案的 configMode 仍可能是 MANAGED，编辑时一律按「表单生成」展示。
  *
  * —— 分区索引 ——
  * 状态与推导 —— 约 30-95 —— formRef/editorRef、model、isManaged/libraryOptions
@@ -54,6 +56,14 @@ const model = reactive({
   name: "",
   configPath: "",
   configMode: "EXTERNAL",
+  /** 表单配置是否写回 configPath 指向的那份原文件（而不是写管理台托管目录） */
+  writeBack: false,
+  /**
+   * 是否允许开启写回：只有「来自本地文件的表单配置」才有意义。
+   * 原生表单配置（无外部文件）与老的托管档案都不显示这个开关，避免把管理台自己的
+   * configs/role-id.json 当成用户文件去覆盖。
+   */
+  writeBackAvailable: false,
   remark: "",
   configText: "",
 });
@@ -88,6 +98,8 @@ watch(
     model.name = props.profile?.name || "";
     model.configPath = props.profile?.configPath || "";
     model.configMode = normalizeMode(props.profile?.configMode);
+    model.writeBack = Boolean(props.profile?.writeBack);
+    model.writeBackAvailable = Boolean(props.profile?.writeBack);
     model.remark = props.profile?.remark || "";
     model.configText = props.profile?.config ? JSON.stringify(props.profile.config, null, 2) : "";
     if (isManaged.value) {
@@ -198,8 +210,8 @@ function handleEditorError(message) {
 /**
  * 「用表单编辑」：把当前本地配置文件接管到表单。
  * 1) 后端把 toml/json 解析成 JSON（只读，不动原文件）；
- * 2) 弹窗告知「保存后会改为表单配置、原文件保留」；
- * 3) 确认后切来源 + 填内容 + 直接打开表单编辑，用户不用再点一次。
+ * 2) 弹窗告知：保存时会**写回这份文件**（覆盖前自动备份）；该格式不支持写回时则如实告知只存管理台；
+ * 3) 确认后切来源 + 填内容 + 默认勾上写回 + 直接打开表单编辑，用户不用再点一次。
  */
 async function handleUseForm() {
   const path = (model.configPath || "").trim();
@@ -220,16 +232,23 @@ async function handleUseForm() {
       return;
     }
     const format = String(result?.format || "").toUpperCase();
+    // 后端根据扩展名判定能否按原格式写回（yaml 等不支持）
+    const canWriteBack = result?.writeBackSupported !== false;
     dialog.warning({
       title: "改用表单编辑这份配置",
-      content:
-        `将把${format ? " " + format + " " : ""}文件的内容载入表单。`
-        + "保存后这套档案会改为「表单配置」（写到管理台自己的目录），原文件不会被修改或删除。",
+      content: canWriteBack
+        ? `将把${format ? " " + format + " " : ""}文件的内容载入表单。保存时会写回这份文件`
+          + "（覆盖前自动备份到管理台的数据目录），这样用 docker 等方式启动的 frp 也能生效；"
+          + "若只想在管理台里留一份，可在表单里关掉「保存时写回原文件」。"
+        : `将把${format ? " " + format + " " : ""}文件的内容载入表单。该格式不支持写回，`
+          + "保存后这套档案会改为「表单配置」（写到管理台自己的目录），原文件不会被修改或删除。",
       positiveText: "继续",
       negativeText: "取消",
       onPositiveClick: () => {
         model.configMode = "GENERATE";
         model.configText = JSON.stringify(config, null, 2);
+        model.writeBack = canWriteBack;
+        model.writeBackAvailable = canWriteBack;
         notifySuccess("已载入表单，可直接修改");
         generatorVisible.value = true;
       },
@@ -267,18 +286,25 @@ async function handleSubmit() {
 
   saving.value = true;
   try {
+    // 写回只在「表单配置 + 有目标文件 + 开关打开」时生效；其余情况仍写管理台托管目录
+    const writeBack = isManaged.value && Boolean(model.writeBack) && Boolean(model.configPath.trim());
     const payload = {
       role: props.role,
       name: model.name.trim(),
       configMode: isManaged.value ? "MANAGED" : "EXTERNAL",
-      configPath: isManaged.value ? "" : model.configPath.trim(),
+      configPath: isManaged.value
+        ? (writeBack ? model.configPath.trim() : "")
+        : model.configPath.trim(),
       config: isManaged.value ? config : null,
+      writeBack,
       remark: model.remark.trim(),
     };
     const saved = isEdit.value
       ? await ProfileApi.update(props.profile.id, payload, { silent: true })
       : await ProfileApi.create(payload, { silent: true });
-    notifySuccess(isEdit.value ? "档案已更新" : "档案已保存");
+    notifySuccess(writeBack
+      ? (isEdit.value ? "档案已更新，配置已写回原文件" : "档案已保存，配置已写回原文件")
+      : (isEdit.value ? "档案已更新" : "档案已保存"));
     emit("saved", saved);
     close();
   } catch (error) {
@@ -327,6 +353,19 @@ async function handleSubmit() {
 
       <!-- 表单生成：只读展示已添加的代理 / 配置摘要（不展示 JSON 原文） -->
       <template v-else>
+        <!-- 写回开关：仅当这套档案来自某份本地文件时出现 -->
+        <div v-if="model.writeBackAvailable" class="writeback-row">
+          <n-switch v-model:value="model.writeBack" size="small" />
+          <div class="writeback-row__text">
+            <span class="writeback-row__title">保存时写回原文件</span>
+            <span class="writeback-row__path">{{ model.configPath }}</span>
+          </div>
+        </div>
+        <p v-if="model.writeBackAvailable && model.writeBack" class="writeback-hint">
+          <app-icon name="info" :size="13" />
+          保存会覆盖这份文件（覆盖前自动备份到数据目录的 configs/backup）；TOML 会按表单内容重新排版，手写注释不会保留。
+        </p>
+
         <div class="gen-bar">
           <n-button size="small" type="primary" secondary @click="openGenerator">
             <template #icon><app-icon name="sparkle" :size="15" /></template>
@@ -424,6 +463,47 @@ async function handleSubmit() {
   gap: var(--sp-2);
   align-items: center;
   margin-bottom: var(--sp-3);
+}
+
+/* 写回原文件开关 */
+.writeback-row {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  padding: var(--sp-3);
+  margin-bottom: var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface-soft);
+}
+
+.writeback-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.writeback-row__title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-text-primary);
+}
+
+.writeback-row__path {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  word-break: break-all;
+}
+
+.writeback-hint {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
 }
 
 .gen-bar__select {

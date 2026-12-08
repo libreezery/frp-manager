@@ -1,7 +1,7 @@
 <script setup>
 /**
  * 档案卡片：展示一条配置档案的状态与操作入口。
- * 1) 顶部：名称 + 配置来源 + 运行中标签，有提示时显示警告图标；
+ * 1) 顶部：名称 + 配置来源（表单配置 / 表单配置 · 写回原文件 / 本地文件）+ 运行中标签，有提示时显示警告图标；
  * 2) 中部：**配置内容摘要**（服务端地址、代理条数、代理类型分布 TCP/HTTP…、token 状态，
  *    以及前几条代理的「类型 + 名称 + 本地 → 远端」预览），不再展示文件路径——
  *    路径是运维细节，用户真正关心的是"这套配置指向哪、暴露了什么"；路径仍可在「配置」预览里看到；
@@ -121,7 +121,9 @@ const summaryChips = computed(() => {
       <div class="profile-card__title">
         <h3>{{ profile.name }}</h3>
         <n-tag size="small" round :bordered="false" :type="profile.configMode === 'MANAGED' ? 'warning' : 'default'">
-          {{ profile.configMode === "MANAGED" ? "表单配置" : "本地文件" }}
+          {{ profile.configMode === "MANAGED"
+            ? (profile.writeBack ? "表单配置 · 写回原文件" : "表单配置")
+            : "本地文件" }}
         </n-tag>
         <n-tag v-if="profile.running" size="small" round :bordered="false" type="success">
           运行中<template v-if="profile.pid"> · PID {{ profile.pid }}</template>

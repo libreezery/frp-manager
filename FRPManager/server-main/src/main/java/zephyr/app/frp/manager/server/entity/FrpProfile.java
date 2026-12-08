@@ -12,7 +12,9 @@ import lombok.NoArgsConstructor;
  *
  * 配置有两种来源（configMode）：
  * - EXTERNAL：用户指定的本地配置文件（任意 TOML/YAML/JSON），后端只读不改；
- * - MANAGED：由「表单生成」产生，内容以 JSON 存库（config_json），由后端渲染成 TOML 写入托管目录。
+ * - MANAGED：由「表单生成」产生，内容以 JSON 存库（config_json）：
+ *   writeBack=false 时后端渲染成 JSON 写进管理台自己的托管目录；
+ *   writeBack=true 时按原文件格式（toml/json）**写回用户的配置文件**，让非管理台启动的 frp 也生效。
  *
  * @author BREEZE
  */
@@ -47,6 +49,12 @@ public class FrpProfile {
 
     /** MANAGED 模式下的配置内容（JSON 字符串） */
     private String configJson;
+
+    /**
+     * MANAGED 模式下是否写回 configPath 指向的用户文件（true）还是写管理台托管目录（false）。
+     * 用户可能用 docker / systemd 等方式启动 frp，只有覆盖原文件表单里的修改才会生效。
+     */
+    private boolean writeBack;
 
     private String remark;
 

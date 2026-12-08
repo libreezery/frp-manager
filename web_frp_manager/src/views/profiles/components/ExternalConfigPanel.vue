@@ -189,7 +189,7 @@ const summaryChips = computed(() => {
         <template #icon><app-icon name="file" :size="15" /></template>
         查看文件内容
       </n-button>
-      <!-- 外部文件只能读不能写：想用表单改就把它接管成表单配置（原文件保留） -->
+      <!-- 外部文件本身只读：想用表单改就把它接管成表单配置（默认保存时写回这份文件，可在表单里取消） -->
       <n-button
         size="small"
         tertiary

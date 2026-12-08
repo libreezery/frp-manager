@@ -6,9 +6,12 @@
  * 已经够回答「谁在跑、跑了多少」；自建时序表要额外维护定时任务与清理策略，收益不成比例。
  *
  * 页面职责：
- * 1) 顶栏：运行实例切换、自动刷新开关、手动刷新；
- * 2) 不可用时把原因摊开（未运行 / 未开 webServer / 密码不对 / 连不上），并给「编辑配置」入口；
+ * 1) 顶栏：监控目标切换（本机运行实例 / 已配置的远程端）、自动刷新开关、手动刷新；
+ * 2) 不可用时把原因摊开（未运行 / 未开 webServer / 密码不对 / 连不上），并给「编辑配置」「检查远程端」入口；
  * 3) 可用时：统计卡 + 三张图（类型分布、今日流量 Top、单代理日流量趋势）+ 代理状态表。
+ *
+ * 目标键：下拉值是字符串键 `L:<profileId>`（本机实例）/ `R:<remoteId>`（远程端），
+ * 因为两套 id 各自自增，不能混用同一个数值参数。
  *
  * 分区索引
  * 状态与派生 —— 约 30-115
@@ -26,6 +29,7 @@ import { MonitorApi } from "@/util/ApiUtils";
 import { formatBytes, formatNumber } from "@/util/format";
 import MonitorCharts from "./components/MonitorCharts.vue";
 import ProxyStatTable from "./components/ProxyStatTable.vue";
+import RemotePanelModal from "./components/RemotePanelModal.vue";
 
 const router = useRouter();
 
@@ -36,8 +40,11 @@ const loading = ref(true);
 const refreshing = ref(false);
 const errorMessage = ref("");
 const data = ref(null);
-/** 当前查看的 frps 实例（档案 id） */
-const selectedProfileId = ref(null);
+/** 当前监控目标（`L:<profileId>` 本机实例 / `R:<remoteId>` 远程端） */
+const selectedTarget = ref("");
+/** 远程端管理弹窗 */
+const remoteModalVisible = ref(false);
+const remoteEditId = ref(null);
 /** 正在看趋势的代理名 */
 const selectedProxyName = ref("");
 const trend = ref(null);
@@ -56,13 +63,38 @@ const stats = computed(() => data.value?.stats || {});
 const server = computed(() => data.value?.server || {});
 const panelUrl = computed(() => data.value?.panelUrl || "");
 
-/** 实例下拉选项：多套 frps 并行时用来切换 */
+/** 实例下拉选项：本机运行实例 + 已配置远程端，多目标时用来切换 */
 const instanceOptions = computed(() =>
   instances.value.map((item) => ({
-    label: item.pid ? `${item.profileName}（PID ${item.pid}）` : item.profileName,
-    value: item.profileId,
+    label: instanceLabel(item),
+    value: instanceKey(item),
   }))
 );
+
+/** 目标 → 下拉值 */
+function instanceKey(item) {
+  return item.kind === "REMOTE" ? `R:${item.remoteId}` : `L:${item.profileId}`;
+}
+
+/** 目标 → 下拉显示的文案（远程端带上地址，避免「同名不同机」选错） */
+function instanceLabel(item) {
+  if (item.kind === "REMOTE") {
+    return `${item.profileName}（远程 ${item.panelUrl || ""}）`.trim();
+  }
+  return item.pid ? `${item.profileName}（PID ${item.pid}）` : item.profileName;
+}
+
+/** 下拉值 → 接口参数（remoteId / profileId 二选一） */
+const targetParams = computed(() => {
+  const [kind, id] = String(selectedTarget.value || "").split(":");
+  if (!id) {
+    return {};
+  }
+  return kind === "R" ? { remoteId: Number(id) } : { profileId: Number(id) };
+});
+
+/** 当前目标是不是远程端（不可用时决定提示哪个入口） */
+const isRemoteTarget = computed(() => data.value?.kind === "REMOTE");
 
 /** 面板上的 frps 版本等概要（面板未返回就不显示） */
 const serverChips = computed(() => {
@@ -85,7 +117,7 @@ const serverChips = computed(() => {
   return chips;
 });
 
-/** 不可用时的下一步：面板没开/连不上→去改这套配置；连 frps 都没跑→去服务端管理 */
+/** 不可用时的下一步：面板没开/连不上→去改这套配置；远程端→去检查地址密码；连 frps 都没跑→去服务端管理 */
 const canEditConfig = computed(() => !available.value && Boolean(data.value?.profileId));
 
 /* ==================== 数据加载 ==================== */
@@ -101,12 +133,15 @@ async function loadOverview({ silent = false } = {}) {
   refreshing.value = true;
   errorMessage.value = "";
   try {
-    const result = await MonitorApi.overview(
-      { profileId: selectedProfileId.value },
-      { silent: true }
-    );
+    const result = await MonitorApi.overview(targetParams.value, { silent: true });
     data.value = result;
-    selectedProfileId.value = result?.profileId ?? selectedProfileId.value;
+    const key = resultTargetKey(result);
+    if (key) {
+      selectedTarget.value = key;
+    } else if (result && !result.available) {
+      // 目标没了（实例停了 / 远程端被删）：清掉选择，下次刷新自动回默认目标
+      selectedTarget.value = "";
+    }
     updatedAt.value = new Date().toLocaleTimeString("zh-CN", { hour12: false });
     syncTrendSelection(result?.proxies || []);
   } catch (error) {
@@ -114,6 +149,17 @@ async function loadOverview({ silent = false } = {}) {
   }
   loading.value = false;
   refreshing.value = false;
+}
+
+/** 后端返回的目标 → 下拉值（未选中/目标失效时返回空串） */
+function resultTargetKey(result) {
+  if (!result) {
+    return "";
+  }
+  if (result.kind === "REMOTE" && result.remoteId != null) {
+    return `R:${result.remoteId}`;
+  }
+  return result.profileId != null ? `L:${result.profileId}` : "";
 }
 
 /** 代理列表变了：用户选中的还在就保留，否则自动选第一个，保证趋势图有内容 */
@@ -135,7 +181,10 @@ async function loadTrend(name) {
   selectedProxyName.value = name;
   trendLoading.value = true;
   try {
-    trend.value = await MonitorApi.traffic({ name }, { silent: true });
+    trend.value = await MonitorApi.traffic(
+      { name, ...targetParams.value },
+      { silent: true }
+    );
   } catch (error) {
     trend.value = null;
     errorMessage.value = error?.message || "加载流量趋势失败";
@@ -151,10 +200,21 @@ function handleSelectProxy(proxy) {
   }
 }
 
-/** 切换实例：重新拉该实例的面板数据 */
-function handleSwitchInstance(profileId) {
-  selectedProfileId.value = profileId;
+/** 切换监控目标：重新拉该目标的面板数据 */
+function handleSwitchTarget(key) {
+  selectedTarget.value = key;
   loadOverview();
+}
+
+/** 打开远程端配置（带 id 时直接进那条的编辑表单） */
+function openRemotePanels(remoteId = null) {
+  remoteEditId.value = typeof remoteId === "number" ? remoteId : null;
+  remoteModalVisible.value = true;
+}
+
+/** 远程端增删改后：目标可能变了，重新拉总览 */
+function handleRemoteChanged() {
+  loadOverview({ silent: true });
 }
 
 /** 去编辑当前这套 frps 配置（面板没开时最可能的下一步） */
@@ -209,18 +269,23 @@ onBeforeUnmount(clearTimer);
       <div>
         <h1 class="page-title">运行监控</h1>
         <p class="page-subtitle">
-          数据来自 frps 内置面板（webServer），含代理在线状态、连接数与今日流量。
+          数据来自 frps 内置面板（webServer），含代理在线状态、连接数与今日流量；
+          本机运行实例与「远程端」（服务器 / docker 里的 frps）用同一套面板接口。
         </p>
       </div>
       <div class="monitor__tools">
         <n-select
           v-if="instanceOptions.length > 1"
-          :value="selectedProfileId"
+          :value="selectedTarget"
           :options="instanceOptions"
           size="small"
           class="monitor__select"
-          @update:value="handleSwitchInstance"
+          @update:value="handleSwitchTarget"
         />
+        <n-button size="small" quaternary @click="openRemotePanels()">
+          <template #icon><app-icon name="server" :size="15" /></template>
+          远程端
+        </n-button>
         <span class="monitor__auto">
           <n-switch v-model:value="autoRefresh" size="small" />
           自动刷新
@@ -247,10 +312,16 @@ onBeforeUnmount(clearTimer);
         <template v-if="panelUrl">· 面板 {{ panelUrl }}</template>
       </p>
       <template #action>
-        <n-button v-if="canEditConfig" size="small" secondary @click="editProfile">
+        <n-button v-if="isRemoteTarget" size="small" secondary @click="openRemotePanels(data.remoteId)">
+          检查远程端
+        </n-button>
+        <n-button v-else-if="canEditConfig" size="small" secondary @click="editProfile">
           编辑这套配置
         </n-button>
-        <n-button v-else size="small" secondary @click="goServers">去服务端管理</n-button>
+        <template v-else>
+          <n-button size="small" secondary @click="openRemotePanels()">添加远程端</n-button>
+          <n-button size="small" quaternary @click="goServers">去服务端管理</n-button>
+        </template>
       </template>
     </n-alert>
 
@@ -331,6 +402,13 @@ onBeforeUnmount(clearTimer);
     <p class="monitor__foot">
       面板数据由 frps 自身统计，重启 frps 后当日流量会重新计数；长期历史请在 `configs/` 与 frps 日志里查。
     </p>
+
+    <!-- 远程端管理：frps 跑在服务器 / docker 时用它的面板地址看监控 -->
+    <remote-panel-modal
+      v-model:show="remoteModalVisible"
+      :edit-id="remoteEditId"
+      @changed="handleRemoteChanged"
+    />
   </div>
 </template>
 

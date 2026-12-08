@@ -45,6 +45,14 @@
             <version>${sqlite.jdbc.version}</version>
         </dependency>
 
+        <!-- 数据库版本迁移：表结构与升级脚本统一放在 resources/db/migration（V{n}__xxx.sql），
+             启动时自动升到最新版本，老库自动 baseline -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <version>8.5.13</version>
+        </dependency>
+
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
