@@ -18,7 +18,10 @@ export const settingsState = reactive({
 
 let loadPromise = null;
 
-/** 程序路径是否还需要配置（未就绪时不提示，避免闪一下） */
+/**
+ * 程序路径是否还需要配置：frps / frpc **都没有**可用程序时才为 true（配好任意一个就算就绪）。
+ * 设置未加载完时不提示，避免闪一下。
+ */
 export const needsExecutableSetup = computed(
   () => settingsState.ready && !settingsState.data?.executableReady
 );

@@ -1,7 +1,7 @@
 <script setup>
 /**
  * 「尚未配置运行程序」提醒弹窗。
- * 进入管理台时若系统设置里 frps / frpc 程序路径不全，由 MainLayout 弹出，
+ * 进入管理台时若系统设置里 frps / frpc **都没有**可用程序（任一配好就不再提醒），由 MainLayout 弹出，
  * 引导用户去系统设置填写；也可以「稍后再说」，本次会话不再打扰。
  */
 import AppIcon from "@/components/common/AppIcon.vue";
@@ -25,11 +25,11 @@ const emit = defineEmits(["update:show", "goSettings"]);
       <span class="setup-hint__icon"><app-icon name="terminal" :size="24" /></span>
       <h2>还没有配置运行程序</h2>
       <p>
-        管理台需要一个 frps 与一个 frpc 可执行文件才能工作。程序路径是全局设置，
-        与「配置档案」相互独立——档案只负责各自的配置文件。
+        管理台至少需要一个 frps 或 frpc 可执行文件才能启动对应角色的配置（只跑客户端就只配 frpc）。
+        程序路径是全局设置，与「配置档案」相互独立——档案只负责各自的配置文件。
       </p>
       <ul class="setup-hint__list">
-        <li><app-icon name="check" :size="14" />到「系统设置」填写 frps / frpc 程序路径</li>
+        <li><app-icon name="check" :size="14" />到「系统设置」填写需要的 frps / frpc 程序路径（任一个即可）</li>
         <li><app-icon name="check" :size="14" />可以直接点「选择」挑本机文件，或「上传」把程序文件传上去</li>
         <li><app-icon name="check" :size="14" />配置好后再去服务端/客户端管理配置</li>
       </ul>

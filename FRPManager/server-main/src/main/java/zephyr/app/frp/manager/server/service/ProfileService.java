@@ -24,6 +24,7 @@ import zephyr.app.frp.manager.server.dto.profile.ProfileSaveRequest;
 import zephyr.app.frp.manager.server.dto.profile.ProfileValidateResult;
 import zephyr.app.frp.manager.server.entity.FrpProcessRecord;
 import zephyr.app.frp.manager.server.entity.FrpProfile;
+import zephyr.app.frp.manager.server.frp.ConfigSanitizer;
 import zephyr.app.frp.manager.server.frp.ExternalConfigWriter;
 import zephyr.app.frp.manager.server.frp.ManagedConfigStore;
 import zephyr.app.frp.manager.server.frp.ManagedConfigValidator;
@@ -31,6 +32,7 @@ import zephyr.app.frp.manager.server.frp.ProfileInspector;
 import zephyr.app.frp.manager.server.frp.TomlLite;
 import zephyr.app.frp.manager.server.repository.FrpProcessRepository;
 import zephyr.app.frp.manager.server.repository.FrpProfileRepository;
+import zephyr.app.frp.manager.server.runtime.ManualStopRegistry;
 
 /**
  * FRP 配置档案业务：多份配置文件的保存、编辑、启用切换、删除。
@@ -60,6 +62,7 @@ public class ProfileService {
     private final ManagedConfigValidator managedConfigValidator;
     private final ExternalConfigWriter externalConfigWriter;
     private final FrpProcessRepository processRepository;
+    private final ManualStopRegistry manualStopRegistry;
     private final ObjectMapper objectMapper;
 
     public ProfileService(
@@ -69,6 +72,7 @@ public class ProfileService {
             ManagedConfigValidator managedConfigValidator,
             ExternalConfigWriter externalConfigWriter,
             FrpProcessRepository processRepository,
+            ManualStopRegistry manualStopRegistry,
             ObjectMapper objectMapper) {
         this.profileRepository = profileRepository;
         this.profileInspector = profileInspector;
@@ -76,6 +80,7 @@ public class ProfileService {
         this.managedConfigValidator = managedConfigValidator;
         this.externalConfigWriter = externalConfigWriter;
         this.processRepository = processRepository;
+        this.manualStopRegistry = manualStopRegistry;
         this.objectMapper = objectMapper;
     }
 
@@ -127,7 +132,9 @@ public class ProfileService {
         result.put("configPath", profile.getConfigPath());
         final boolean managed = FrpProfile.MODE_MANAGED.equals(profile.getConfigMode());
         if (managed && !profile.isWriteBack()) {
-            result.put("content", managedConfigStore.writeJson(managedConfigStore.readJson(profile.getConfigJson())));
+            // 与磁盘上的托管文件保持一致：remark 是管理台备注，不会写进配置文件
+            result.put("content", managedConfigStore.writeJson(
+                    ConfigSanitizer.forFrp(managedConfigStore.readJson(profile.getConfigJson()))));
         } else {
             result.put("content", readTextSafely(profile.getConfigPath()));
         }
@@ -222,6 +229,10 @@ public class ProfileService {
         merged.setConfig(request.getConfig());
         merged.setWriteBack(request.isWriteBack());
         merged.setRemark(request.getRemark());
+        // 自启标记：请求没带就沿用原值，避免旧客户端/局部更新把开关误关掉
+        merged.setAutoStart(request.getAutoStart() != null
+                ? request.getAutoStart()
+                : existing.isAutoStart());
 
         final FrpProfile prepared = prepareEntity(merged, id);
         prepared.setId(id);
@@ -233,6 +244,22 @@ public class ProfileService {
         log.info("更新 FRP 档案: id={}, name={}, mode={}, writeBack={}", id, prepared.getName(),
                 prepared.getConfigMode(), prepared.isWriteBack());
         return toDTO(findOrFail(id, "档案更新后读取失败"));
+    }
+
+    /**
+     * 只切换「自启」开关（档案卡片上用），不动配置内容与写回状态。
+     * 关闭后心跳立刻不再守护这套档案；打开后等下一次心跳（或管理台重启）拉起。
+     */
+    @Transactional
+    public ProfileDTO setAutoStart(long id, boolean enabled) {
+        findOrFail(id, "档案不存在");
+        profileRepository.updateAutoStart(id, enabled, TimeUtils.nowMillis());
+        if (enabled) {
+            // 开启自启是用户「希望它一直跑」的明确意图：解除之前的手动停止登记，等下一次心跳拉起
+            manualStopRegistry.clear(id);
+        }
+        log.info("{} 自启: id={}", enabled ? "开启" : "关闭", id);
+        return toDTO(findOrFail(id, "自启设置后读取失败"));
     }
 
     /** 删除档案；删的是当前启用档案时，自动启用同角色剩下的一份 */
@@ -313,6 +340,7 @@ public class ProfileService {
                 .configJson(configJson)
                 .writeBack(writeBack)
                 .remark(remark.isEmpty() ? null : remark)
+                .autoStart(Boolean.TRUE.equals(request.getAutoStart()))
                 .build();
     }
 
@@ -364,6 +392,7 @@ public class ProfileService {
                 .config(managed ? managedConfigStore.readJson(profile.getConfigJson()) : null)
                 .writeBack(profile.isWriteBack())
                 .remark(profile.getRemark())
+                .autoStart(profile.isAutoStart())
                 .configExists(inspected.isConfigExists())
                 .summary(inspected.getSummary())
                 .running(pid != null)

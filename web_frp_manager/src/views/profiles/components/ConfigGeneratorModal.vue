@@ -287,14 +287,36 @@ async function handleValidate() {
   }
 }
 
-/** 复制 JSON 到剪贴板 */
+/** 复制 JSON 到剪贴板（去掉 remark：这是管理台备注，frp 严格解析会报 unknown field） */
 async function copyJson() {
   try {
-    await navigator.clipboard.writeText(configJson.value);
-    notifySuccess("配置 JSON 已复制");
+    await navigator.clipboard.writeText(JSON.stringify(frpReady(buildConfig()), null, 2));
+    notifySuccess("已复制可直接给 frp 使用的配置 JSON（管理台备注 remark 不会复制）");
   } catch {
     errorMessage.value = "复制失败：浏览器不允许访问剪贴板（非 HTTPS 时常见），可改用「应用到档案表单」";
   }
+}
+
+/**
+ * 去掉管理台自用的代理备注：代理条目里的 `remark` 只存库里（表单回填用），
+ * frp v0.52+ 读配置是严格解析的，多一个未知字段就直接报
+ * `unmarshal ProxyConfig error: json: unknown field "remark"`。后端写盘时也会再洗一遍。
+ */
+function frpReady(config) {
+  const copy = JSON.parse(JSON.stringify(config || {}));
+  for (const key of ["proxies", "visitors"]) {
+    if (Array.isArray(copy[key])) {
+      copy[key] = copy[key].map((item) => {
+        if (!item || typeof item !== "object") {
+          return item;
+        }
+        const rest = { ...item };
+        delete rest.remark;
+        return rest;
+      });
+    }
+  }
+  return copy;
 }
 
 /** 保存到配置库（后端会再校验一次，确保存进去的能用） */

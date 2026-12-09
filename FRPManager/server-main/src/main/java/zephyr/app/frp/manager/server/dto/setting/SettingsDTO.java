@@ -31,7 +31,7 @@ public class SettingsDTO {
 
     private boolean frpcExeExists;
 
-    /** frps 与 frpc 程序路径都已填写且文件存在 */
+    /** frps 或 frpc 任一程序路径已填写且文件存在（只用一个角色也够，前端据此不再弹「去配置」提醒） */
     private boolean executableReady;
 
     /** 只读信息：SQLite 数据库文件 */

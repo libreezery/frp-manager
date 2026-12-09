@@ -29,6 +29,8 @@ const loading = ref(true);
 const errorMessage = ref("");
 const startingId = ref(0);
 const stoppingId = ref(0);
+/** 正在切换自启的档案 id（开关 loading） */
+const togglingAutoId = ref(0);
 
 // 运行日志弹窗
 const logVisible = ref(false);
@@ -138,6 +140,26 @@ async function stopProfile(profile) {
     notifyError(error?.message || "停止失败");
   } finally {
     stoppingId.value = 0;
+  }
+}
+
+/**
+ * 切换「自启」：开启后管理台启动自动运行 + 后台心跳每 5 分钟守护。
+ * 成功后只就地更新卡片上的标记，不整页刷新（避免列表闪动）。
+ */
+async function handleAutoStart({ profile, enabled }) {
+  togglingAutoId.value = profile.id;
+  try {
+    await ProfileApi.setAutoStart(profile.id, enabled, { silent: true });
+    profile.autoStart = enabled;
+    notifySuccess(enabled
+      ? `已开启自启：${profile.name}（管理台启动时自动运行，掉线会自动拉起）`
+      : `已关闭自启：${profile.name}`);
+  } catch (error) {
+    notifyError(error?.message || "设置自启失败");
+    await loadProfiles();
+  } finally {
+    togglingAutoId.value = 0;
   }
 }
 
@@ -274,12 +296,14 @@ watch(
         :profile="profile"
         :starting="startingId === profile.id"
         :stopping="Boolean(profile.instanceId) && stoppingId === profile.instanceId"
+        :toggling-auto="togglingAutoId === profile.id"
         @preview="handlePreview"
         @run="handleRun"
         @stop="handleStop"
         @log="handleLog"
         @edit="openEdit"
         @remove="handleDelete"
+        @auto-start="handleAutoStart"
       />
     </div>
 

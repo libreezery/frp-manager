@@ -7,7 +7,7 @@
     <groupId>zephyr.app.frp.manager</groupId>
     <artifactId>FRPManager</artifactId>
     <packaging>pom</packaging>
-    <version>1.0-SNAPSHOT</version>
+    <version>1.2</version>
     <modules>
         <module>server-main</module>
     </modules>

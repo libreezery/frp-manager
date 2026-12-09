@@ -72,7 +72,8 @@ public class SettingService {
                 .frpcExePath(frpc)
                 .frpsExeExists(frpsExists)
                 .frpcExeExists(frpcExists)
-                .executableReady(frpsExists && frpcExists)
+                // 只要有一个角色能用就不算「未配置」：只用 frpc 的用户不该被反复提醒去配 frps
+                .executableReady(frpsExists || frpcExists)
                 .rootDir(workspacePaths.root().toString())
                 .rootSource(workspacePaths.source().name())
                 .rootSourceLabel(workspacePaths.source().getLabel())

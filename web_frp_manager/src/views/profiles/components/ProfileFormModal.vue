@@ -64,6 +64,8 @@ const model = reactive({
    * configs/role-id.json 当成用户文件去覆盖。
    */
   writeBackAvailable: false,
+  /** 自启：管理台启动时自动运行 + 后台心跳守护（用户手动停止后本次不再拉起） */
+  autoStart: false,
   remark: "",
   configText: "",
 });
@@ -100,6 +102,7 @@ watch(
     model.configMode = normalizeMode(props.profile?.configMode);
     model.writeBack = Boolean(props.profile?.writeBack);
     model.writeBackAvailable = Boolean(props.profile?.writeBack);
+    model.autoStart = Boolean(props.profile?.autoStart);
     model.remark = props.profile?.remark || "";
     model.configText = props.profile?.config ? JSON.stringify(props.profile.config, null, 2) : "";
     if (isManaged.value) {
@@ -297,6 +300,7 @@ async function handleSubmit() {
         : model.configPath.trim(),
       config: isManaged.value ? config : null,
       writeBack,
+      autoStart: model.autoStart,
       remark: model.remark.trim(),
     };
     const saved = isEdit.value
@@ -354,11 +358,11 @@ async function handleSubmit() {
       <!-- 表单生成：只读展示已添加的代理 / 配置摘要（不展示 JSON 原文） -->
       <template v-else>
         <!-- 写回开关：仅当这套档案来自某份本地文件时出现 -->
-        <div v-if="model.writeBackAvailable" class="writeback-row">
+        <div v-if="model.writeBackAvailable" class="switch-row">
           <n-switch v-model:value="model.writeBack" size="small" />
-          <div class="writeback-row__text">
-            <span class="writeback-row__title">保存时写回原文件</span>
-            <span class="writeback-row__path">{{ model.configPath }}</span>
+          <div class="switch-row__text">
+            <span class="switch-row__title">保存时写回原文件</span>
+            <span class="switch-row__path">{{ model.configPath }}</span>
           </div>
         </div>
         <p v-if="model.writeBackAvailable && model.writeBack" class="writeback-hint">
@@ -394,6 +398,18 @@ async function handleSubmit() {
           @error="handleEditorError"
         />
       </template>
+
+      <!-- 自启：管理台启动自动运行 + 后台心跳每 5 分钟检查一次 -->
+      <div class="switch-row">
+        <n-switch v-model:value="model.autoStart" size="small" />
+        <div class="switch-row__text">
+          <span class="switch-row__title">开启自启</span>
+          <span class="switch-row__desc">
+            管理台启动时自动运行这套配置；运行期间每 5 分钟检查一次，掉线会自动拉起。
+            手动停止后本次不再自动拉起（重启管理台或手动运行后恢复）。
+          </span>
+        </div>
+      </div>
 
       <n-form-item label="备注">
         <n-input
@@ -465,8 +481,8 @@ async function handleSubmit() {
   margin-bottom: var(--sp-3);
 }
 
-/* 写回原文件开关 */
-.writeback-row {
+/* 写回原文件 / 自启开关：同样的整行开关样式 */
+.switch-row {
   display: flex;
   gap: var(--sp-3);
   align-items: flex-start;
@@ -477,24 +493,30 @@ async function handleSubmit() {
   background: var(--c-surface-soft);
 }
 
-.writeback-row__text {
+.switch-row__text {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.writeback-row__title {
+.switch-row__title {
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--c-text-primary);
 }
 
-.writeback-row__path {
+.switch-row__path {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--c-text-secondary);
   word-break: break-all;
+}
+
+.switch-row__desc {
+  font-size: var(--fs-xs);
+  line-height: 1.7;
+  color: var(--c-text-secondary);
 }
 
 .writeback-hint {

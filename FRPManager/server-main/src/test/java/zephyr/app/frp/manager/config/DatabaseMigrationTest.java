@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Test;
  * Flyway 迁移测试（用临时 SQLite 文件，不碰真实工作区）。
  *
  * 覆盖两件事：
- * 1) 全新库：V1 建出全部表与关键列，V2 不报错；
- * 2) 老库升级：Flyway 之前建的库（frp_profile 没有 config_* 列）baseline → V1 跳过已存在的表 → V2 补列，
- *    历史数据保留且补出来的列有合法默认值。
+ * 1) 全新库：V1 建出全部表与关键列，V2/V3 不报错；
+ * 2) 老库升级：Flyway 之前建的库（frp_profile 没有 config_ 开头的列、也没有 auto_start）baseline → V1 跳过已存在的表
+ *    → V2/V3 补列，历史数据保留且补出来的列有合法默认值。
  *
  * 由用户执行 mvn test 运行。
  *
@@ -39,14 +39,14 @@ class DatabaseMigrationTest {
 
         final int executed = flyway(db).migrate().migrationsExecuted;
 
-        assertTrue(executed >= 2, "应至少执行 V1、V2 两个迁移，实际 " + executed);
+        assertTrue(executed >= 3, "应至少执行 V1、V2、V3 三个迁移，实际 " + executed);
         final List<String> tables = tables(db);
         assertTrue(tables.containsAll(Arrays.asList(
                         "app_user", "user_session", "frp_profile", "frp_remote_panel",
                         "app_setting", "frp_process", "flyway_schema_history")),
                 "缺表: " + tables);
         assertTrue(columns(db, "frp_profile").containsAll(
-                        Arrays.asList("config_mode", "config_json", "config_write_back")),
+                        Arrays.asList("config_mode", "config_json", "config_write_back", "auto_start")),
                 "frp_profile 缺列: " + columns(db, "frp_profile"));
         assertTrue(indexes(db).contains("uk_frp_remote_panel_name"), "缺远程端唯一索引: " + indexes(db));
     }
@@ -75,17 +75,18 @@ class DatabaseMigrationTest {
         flyway(db).migrate();
 
         assertTrue(columns(db, "frp_profile").containsAll(
-                        Arrays.asList("config_mode", "config_json", "config_write_back")),
+                        Arrays.asList("config_mode", "config_json", "config_write_back", "auto_start")),
                 "老库没有补列: " + columns(db, "frp_profile"));
         try (Connection connection = open(db);
                 Statement statement = connection.createStatement();
                 ResultSet rows = statement.executeQuery(
-                        "SELECT name, config_mode, config_write_back FROM frp_profile")) {
+                        "SELECT name, config_mode, config_write_back, auto_start FROM frp_profile")) {
             assertTrue(rows.next(), "历史档案丢了");
             assertEquals("旧档案", rows.getString("name"));
             // 补出来的列要能容下老数据：有默认值，不会出现 null / 非法值
             assertEquals("EXTERNAL", rows.getString("config_mode"));
             assertEquals(0, rows.getInt("config_write_back"));
+            assertEquals(0, rows.getInt("auto_start"));
         }
         // 二次启动幂等：已经是最新版本时不应再执行任何迁移
         assertEquals(0, flyway(db).migrate().migrationsExecuted);

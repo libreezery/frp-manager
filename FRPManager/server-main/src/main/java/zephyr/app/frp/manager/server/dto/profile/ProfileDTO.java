@@ -42,6 +42,9 @@ public class ProfileDTO {
 
     private String remark;
 
+    /** 是否「自启」：管理台启动时自动拉起 + 后台心跳守护 */
+    private boolean autoStart;
+
     /** 配置文件当前是否存在 */
     private boolean configExists;
 

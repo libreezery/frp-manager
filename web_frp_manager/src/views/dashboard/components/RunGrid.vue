@@ -125,6 +125,7 @@ function lastSummary(card) {
           <n-tag size="tiny" round :bordered="false" :type="card.role === 'frps' ? 'info' : 'warning'">
             {{ roleLabel(card.role) }}
           </n-tag>
+          <n-tag v-if="card.autoStart" size="tiny" round :bordered="false" type="success">自启</n-tag>
           <span class="run-card__name" :title="card.name">{{ card.name }}</span>
         </header>
 

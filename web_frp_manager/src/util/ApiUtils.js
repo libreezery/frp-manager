@@ -186,6 +186,13 @@ export const ProfileApi = {
   /** PUT /api/profiles/{id} —— 编辑档案（角色不可改） */
   update: (id, payload, options) => handleResponse(http.put(`/profiles/${id}`, payload), options),
 
+  /**
+   * PUT /api/profiles/{id}/auto-start —— 只切换「自启」开关（不动配置内容）。
+   * 开启后：管理台启动时自动运行，并由后台心跳每 5 分钟检查一次是否还在运行。
+   */
+  setAutoStart: (id, enabled, options) =>
+    handleResponse(http.put(`/profiles/${id}/auto-start`, { enabled }), options),
+
   /** DELETE /api/profiles/{id} —— 删除档案 */
   remove: (id, options) => handleResponse(http.delete(`/profiles/${id}`), options),
 

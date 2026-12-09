@@ -5,8 +5,10 @@
  * 2) 中部：**配置内容摘要**（服务端地址、代理条数、代理类型分布 TCP/HTTP…、token 状态，
  *    以及前几条代理的「类型 + 名称 + 本地 → 远端」预览），不再展示文件路径——
  *    路径是运维细节，用户真正关心的是"这套配置指向哪、暴露了什么"；路径仍可在「配置」预览里看到；
- * 3) 底部：更新时间/PID 与操作按钮（运行或停止 / 配置 / 日志 / 编辑 / 删除）。
+ * 3) 底部：更新时间/PID、自启开关与操作按钮（运行或停止 / 配置 / 日志 / 编辑 / 删除）。
  *
+ * 自启：开启后管理台启动时自动运行，并由后台心跳每 5 分钟检查一次是否还在运行；
+ * 用户手动停止的档案本次不再自动拉起（需要手动运行或重启管理台）。
  * 注意：不再有「启用中」的概念——多套配置可以同时运行，不存在"当前那一套"。
  * 只负责展示与事件上报，不直接调接口。
  */
@@ -19,9 +21,11 @@ const props = defineProps({
   starting: { type: Boolean, default: false },
   /** 正在停止中（按钮 loading） */
   stopping: { type: Boolean, default: false },
+  /** 正在切换自启开关（开关 loading） */
+  togglingAuto: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["preview", "run", "stop", "log", "edit", "remove"]);
+const emit = defineEmits(["preview", "run", "stop", "log", "edit", "remove", "auto-start"]);
 
 /** 摘要里的代理列表（没有就是空数组） */
 const proxies = computed(() => {
@@ -128,6 +132,7 @@ const summaryChips = computed(() => {
         <n-tag v-if="profile.running" size="small" round :bordered="false" type="success">
           运行中<template v-if="profile.pid"> · PID {{ profile.pid }}</template>
         </n-tag>
+        <n-tag v-if="profile.autoStart" size="small" round :bordered="false" type="info">自启</n-tag>
       </div>
 
       <n-tooltip v-if="profile.warnings?.length" trigger="hover">
@@ -171,6 +176,22 @@ const summaryChips = computed(() => {
       </span>
 
       <div class="profile-card__actions">
+        <!-- 自启开关：开启后开机自动运行 + 心跳守护；就地点，不走编辑弹窗 -->
+        <n-tooltip trigger="hover" placement="top">
+          <template #trigger>
+            <span class="auto-start">
+              <n-switch
+                size="small"
+                :value="profile.autoStart"
+                :loading="togglingAuto"
+                @update:value="(value) => emit('auto-start', { profile, enabled: value })"
+              />
+              <span class="auto-start__label" :class="{ 'is-on': profile.autoStart }">自启</span>
+            </span>
+          </template>
+          开启后：管理台启动时自动运行，运行期间每 5 分钟检查一次，掉线自动拉起。
+          手动停止后本次不再自动拉起，重启管理台或手动运行后恢复。
+        </n-tooltip>
         <n-button
           v-if="profile.running"
           size="tiny"
@@ -372,5 +393,26 @@ const summaryChips = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  align-items: center;
+}
+
+/* 自启开关：小号开关 + 文字，和右侧按钮同高 */
+.auto-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 2px;
+  cursor: pointer;
+}
+
+.auto-start__label {
+  font-size: var(--fs-xs);
+  color: var(--c-text-muted);
+  user-select: none;
+}
+
+.auto-start__label.is-on {
+  color: var(--c-brand-700);
+  font-weight: 600;
 }
 </style>

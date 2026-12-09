@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import zephyr.app.frp.manager.common.dto.AppResponse;
 import zephyr.app.frp.manager.server.dto.profile.ExternalConfigParseRequest;
+import zephyr.app.frp.manager.server.dto.profile.ProfileAutoStartRequest;
 import zephyr.app.frp.manager.server.dto.profile.ProfileDTO;
 import zephyr.app.frp.manager.server.dto.profile.ProfileSaveRequest;
 import zephyr.app.frp.manager.server.dto.profile.ProfileValidateResult;
@@ -30,6 +31,7 @@ import zephyr.app.frp.manager.server.service.ProfileService;
  * POST   /api/profiles/config/parse   把本地配置文件解析成 JSON（供「用表单编辑」接管，只读）
  * POST   /api/profiles                 新增档案
  * PUT    /api/profiles/{id}            编辑档案（角色不可改）
+ * PUT    /api/profiles/{id}/auto-start 只切换「自启」开关（卡片上用，不动配置）
  * DELETE /api/profiles/{id}            删除档案
  *
  * @author BREEZE
@@ -94,6 +96,15 @@ public class ProfileController {
     @PutMapping("/{id}")
     public AppResponse<ProfileDTO> update(@PathVariable long id, @RequestBody ProfileSaveRequest request) {
         return AppResponse.success("档案已更新", profileService.update(id, request));
+    }
+
+    /** 只切换「自启」开关：管理台启动时自动拉起 + 后台心跳守护 */
+    @PutMapping("/{id}/auto-start")
+    public AppResponse<ProfileDTO> setAutoStart(@PathVariable long id,
+                                                @RequestBody(required = false) ProfileAutoStartRequest request) {
+        final boolean enabled = request != null && Boolean.TRUE.equals(request.getEnabled());
+        return AppResponse.success(enabled ? "已开启自启" : "已关闭自启",
+                profileService.setAutoStart(id, enabled));
     }
 
     /** 删除档案 */

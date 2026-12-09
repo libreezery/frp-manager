@@ -60,7 +60,9 @@ import zephyr.app.frp.manager.server.service.SettingService;
  * 5) 输出统一重定向到 `<数据根目录>/logs/<role>-<档案id>-<时间>.log`，每个档案只留最近 5 份。
  * 6) **崩溃自动重启**：进程非用户停止地退出时，按退避延迟重新拉起，最多 N 次（`app.runtime.*`），
  *    判定逻辑在 RestartPolicy（纯函数、可单测）；
- * 7) **启动恢复**：管理台启动时若发现"记录为 RUNNING 但进程已不在"，可按设置自动重新拉起。
+ * 7) **启动恢复**：管理台启动时若发现"记录为 RUNNING 但进程已不在"，可按设置自动重新拉起；
+ * 8) **自启与心跳**：勾了「自启」的档案由 {@link AutoStartWatchdog} 拉起并定时守护，
+ *    自动启动一律走 {@link #startAuto(long)}（不动重启计数、不解除手动停止登记）。
  *
  * 线程安全：start/stop 互斥（synchronized），句柄表用 ConcurrentHashMap 供只读查询。
  *
@@ -89,6 +91,13 @@ public class FrpProcessManager implements DisposableBean {
     /** 读日志尾部时的最大读取量，避免大文件把内存打满 */
     private static final long LOG_READ_LIMIT = 512 * 1024;
 
+    /**
+     * 「稳定运行」阈值：进程活过这么久再崩溃，自动重启额度重新给满。
+     * 不这样做的话，管理台长期运行时只要历史上用满 5 次额度，之后即使正常跑了几小时，
+     * 再崩一次也得不到快速重启（只能等心跳的 5 分钟兼底）。
+     */
+    private static final long HEALTHY_RUN_MILLIS = 60_000;
+
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private final FrpProcessRepository processRepository;
@@ -99,6 +108,9 @@ public class FrpProcessManager implements DisposableBean {
 
     /** 启动前的端口互斥检查（frps 监听端口 + frpc 的 remotePort） */
     private final PortConflictChecker portConflictChecker;
+
+    /** 用户手动停止过的档案登记：自启/心跳据此不自动拉起 */
+    private final ManualStopRegistry manualStopRegistry;
 
     /** 实例 id → 进程句柄（自己启动的有 Process，接管的只有 ProcessHandle） */
     private final Map<Long, Entry> entries = new ConcurrentHashMap<>();
@@ -125,6 +137,7 @@ public class FrpProcessManager implements DisposableBean {
             WorkspacePaths workspacePaths,
             ObjectMapper objectMapper,
             PortConflictChecker portConflictChecker,
+            ManualStopRegistry manualStopRegistry,
             @Value("${app.runtime.auto-restart:true}") boolean autoRestart,
             @Value("${app.runtime.max-restarts:5}") int maxRestarts,
             @Value("${app.runtime.restart-delay-seconds:5}") long restartDelaySeconds,
@@ -135,6 +148,7 @@ public class FrpProcessManager implements DisposableBean {
         this.workspacePaths = workspacePaths;
         this.objectMapper = objectMapper;
         this.portConflictChecker = portConflictChecker;
+        this.manualStopRegistry = manualStopRegistry;
         this.autoRestart = autoRestart;
         this.maxRestarts = Math.max(0, maxRestarts);
         this.restartDelaySeconds = Math.max(1, restartDelaySeconds);
@@ -219,6 +233,7 @@ public class FrpProcessManager implements DisposableBean {
                 .runnable(exeReady && configExists && !isRunning)
                 .hint(isRunning ? "" : hint)
                 .proxyCount(configExists ? countProxies(profile.getConfigPath()) : 0)
+                .autoStart(profile.isAutoStart())
                 .running(isRunning)
                 .instanceId(isRunning ? running.getId() : 0L)
                 .pid(isRunning ? running.getPid() : null)
@@ -269,8 +284,10 @@ public class FrpProcessManager implements DisposableBean {
      * @param profileId 配置档案 id
      */
     public synchronized StartResultDTO start(long profileId) {
-        // 手动启动：清零自动重启计数（用户介入过，重新给满额度）
+        // 手动启动：清零自动重启计数（用户介入过，重新给满额度），并解除「手动停止」登记
+        // （解除了心跳/自启才会重新守护它，否则用户手动跑起来后停掉又不会自动拉起）
         restartCounts.remove(profileId);
+        manualStopRegistry.clear(profileId);
         return startInternal(profileId);
     }
 
@@ -401,6 +418,9 @@ public class FrpProcessManager implements DisposableBean {
             return toDTO(record, false);
         }
 
+        // 用户手动停止：登记下来，本次管理台运行期间心跳不再自动拉起（用户手动运行会解除）
+        manualStopRegistry.markStopped(record.getProfileId());
+
         final ProcessHandle handle = resolveHandle(record);
         processRepository.updateStatus(instanceId, ProcessStatus.STOPPED, null,
                 TimeUtils.nowMillis(), force ? "已强制停止" : "已手动停止");
@@ -441,6 +461,14 @@ public class FrpProcessManager implements DisposableBean {
     }
 
     // ==================== 内部：接管与状态同步 ====================
+
+    /**
+     * 同步真实存活状态（公开入口）：自启/心跳每轮开始前先调一次，
+     * 把库里残留的 RUNNING（进程已死）收尾、把还活着的接管，避免误判「已在运行」。
+     */
+    public synchronized void syncStatus() {
+        syncRunning();
+    }
 
     /**
      * 同步真实存活状态：
@@ -498,6 +526,10 @@ public class FrpProcessManager implements DisposableBean {
                 return;
             }
             final FrpProcessRecord record = current.get();
+            // 稳定运行过（超过 HEALTHY_RUN_MILLIS）再崩溃：把重启额度重新给满
+            if (TimeUtils.nowMillis() - record.getStartedAt() >= HEALTHY_RUN_MILLIS) {
+                restartCounts.remove(record.getProfileId());
+            }
             final Integer exitCode = process.isAlive() ? null : process.exitValue();
             final String codeText = exitCode == null ? "未知" : String.valueOf(exitCode);
             final long now = TimeUtils.nowMillis();
@@ -532,21 +564,31 @@ public class FrpProcessManager implements DisposableBean {
         restartCounts.put(profileId, used + 1);
         log.warn("{}（档案 {}）异常退出，{} 秒后第 {} 次自动重启",
                 record.getRole(), record.getProfileName(), restartDelaySeconds, used + 1);
-        scheduler.schedule(() -> autoStart(profileId), restartDelaySeconds, TimeUnit.SECONDS);
+        scheduler.schedule(() -> startAuto(profileId), restartDelaySeconds, TimeUnit.SECONDS);
         return true;
     }
 
-    /** 自动重启：失败只记日志（不再无限重试，避免配置错时刷日志） */
-    private void autoStart(long profileId) {
+    /**
+     * 自动启动（自启/心跳/崩溃重启共用）：失败只记日志，不抛异常。
+     *
+     * 为什么不直接调 {@link #start(long)}：那是手动入口，会清零重启计数并解除「手动停止」登记；
+     * 自动路径不能改这两份状态，否则崩溃计数与用户停止意愿都会被打乱。
+     *
+     * @param profileId 档案 id
+     * @return 是否启动成功
+     */
+    public boolean startAuto(long profileId) {
         try {
             final StartResultDTO result = startInternal(profileId);
             if (result.isStarted()) {
-                log.info("自动重启成功：{}（PID {}）", result.getProfileName(), result.getPid());
-            } else {
-                log.warn("自动重启失败：{} — {}", result.getProfileName(), result.getMessage());
+                log.info("自动启动成功：{}（PID {}）", result.getProfileName(), result.getPid());
+                return true;
             }
+            log.warn("自动启动失败：{} — {}", result.getProfileName(), result.getMessage());
+            return false;
         } catch (RuntimeException ex) {
-            log.warn("自动重启异常（档案 {}）：{}", profileId, ex.getMessage());
+            log.warn("自动启动异常（档案 {}）：{}", profileId, ex.getMessage());
+            return false;
         }
     }
 
@@ -576,7 +618,7 @@ public class FrpProcessManager implements DisposableBean {
                 }
                 if (profileRepository.findById(record.getProfileId()).isPresent()) {
                     log.info("启动恢复：重新拉起档案 {}", record.getProfileName());
-                    scheduler.schedule(() -> autoStart(record.getProfileId()), 2, TimeUnit.SECONDS);
+                    scheduler.schedule(() -> startAuto(record.getProfileId()), 2, TimeUnit.SECONDS);
                 }
             }
         } catch (RuntimeException ex) {
@@ -703,6 +745,11 @@ public class FrpProcessManager implements DisposableBean {
             return "";
         }
         final String text = tail.toLowerCase();
+        if (text.contains("unknown field \"remark\"") || text.contains("unknown field 'remark'")) {
+            // 管理台早期版本会把代理备注写进配置文件，frp 严格解析直接报未知字段
+            return "配置里有 frp 不认识的代理备注字段 remark：在档案里点「编辑」再保存一次会自动清理；"
+                    + "本地文件来源的请手动删掉 proxies / visitors 里的 remark 行";
+        }
         if (text.contains("token in login doesn't match")) {
             return "客户端与服务端的鉴权 token 不一致：请把这份 frpc 配置的 auth.token 改成与 frps 配置里的一致";
         }

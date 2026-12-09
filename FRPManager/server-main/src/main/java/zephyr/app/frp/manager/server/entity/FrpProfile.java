@@ -58,6 +58,12 @@ public class FrpProfile {
 
     private String remark;
 
+    /**
+     * 是否「自启」：管理台启动时自动拉起，并由后台心跳定时检查它是否还在运行。
+     * 只对勾选过的档案生效；用户手动停止后本次管理台运行期间不再拉起（见 ManualStopRegistry）。
+     */
+    private boolean autoStart;
+
     /** 是否为当前启用档案（1/0，SQLite 无 boolean） */
     private boolean active;
 

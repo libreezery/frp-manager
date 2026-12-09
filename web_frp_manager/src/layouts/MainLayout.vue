@@ -5,7 +5,7 @@
  * 2) 移动端（<1024px）：侧栏收进 n-drawer，由顶栏汉堡按钮唤出；
  * 3) 顶栏展示当前页面标题/描述、本机时间、账号下拉菜单；
  * 4) 首次进入时引导选「数据存放位置」（数据库/上传程序/配置都放在那儿），
- *    未配置运行程序时再弹「去配置程序路径」提醒（两者不同时弹）。
+ *    未配置任何运行程序（frps/frpc 都没有）时再弹「去配置程序路径」提醒（两者不同时弹）。
  */
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
       <main class="layout__content">
         <div class="layout__container">
           <n-alert v-if="showSetupBanner" type="warning" :bordered="false" class="layout__setup-banner">
-            尚未配置运行程序（frps / frpc），请先到「系统设置」填写程序路径。
+            还没有配置任何运行程序（frps / frpc 至少配一个），请先到「系统设置」填写程序路径。
             <template #action>
               <n-button size="small" secondary @click="goSettings">去配置</n-button>
             </template>

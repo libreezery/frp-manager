@@ -28,6 +28,7 @@ public class FrpProfileRepository {
             .configJson(rs.getString("config_json"))
             .writeBack(rs.getInt("config_write_back") == 1)
             .remark(rs.getString("remark"))
+            .autoStart(rs.getInt("auto_start") == 1)
             .active(rs.getInt("active") == 1)
             .createdAt(rs.getLong("created_at"))
             .updatedAt(rs.getLong("updated_at"))
@@ -52,6 +53,12 @@ public class FrpProfileRepository {
         }
         return jdbcTemplate.query(
                 "SELECT * FROM frp_profile WHERE role = ? ORDER BY id ASC", ROW_MAPPER, role);
+    }
+
+    /** 勾选了「自启」的全部档案（自启与后台心跳按这份清单守护） */
+    public List<FrpProfile> findAutoStart() {
+        return jdbcTemplate.query(
+                "SELECT * FROM frp_profile WHERE auto_start = 1 ORDER BY role ASC, id ASC", ROW_MAPPER);
     }
 
 
@@ -80,8 +87,8 @@ public class FrpProfileRepository {
         jdbcTemplate.update(connection -> {
             final java.sql.PreparedStatement ps = connection.prepareStatement(
                     "INSERT INTO frp_profile (role, name, exe_path, config_path, config_mode, config_json,"
-                            + " config_write_back, remark, active, created_at, updated_at)"
-                            + " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + " config_write_back, remark, auto_start, active, created_at, updated_at)"
+                            + " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             ps.setString(1, profile.getRole());
             ps.setString(2, profile.getName());
@@ -90,9 +97,10 @@ public class FrpProfileRepository {
             ps.setString(5, profile.getConfigJson());
             ps.setInt(6, profile.isWriteBack() ? 1 : 0);
             ps.setString(7, profile.getRemark());
-            ps.setInt(8, profile.isActive() ? 1 : 0);
-            ps.setLong(9, now);
+            ps.setInt(8, profile.isAutoStart() ? 1 : 0);
+            ps.setInt(9, profile.isActive() ? 1 : 0);
             ps.setLong(10, now);
+            ps.setLong(11, now);
             return ps;
         }, keyHolder);
         final Number key = keyHolder.getKey();
@@ -103,10 +111,17 @@ public class FrpProfileRepository {
     public void update(FrpProfile profile, long now) {
         jdbcTemplate.update(
                 "UPDATE frp_profile SET name = ?, config_path = ?, config_mode = ?, config_json = ?,"
-                        + " config_write_back = ?, remark = ?, updated_at = ? WHERE id = ?",
+                        + " config_write_back = ?, remark = ?, auto_start = ?, updated_at = ? WHERE id = ?",
                 profile.getName(), profile.getConfigPath(), profile.getConfigMode(),
                 profile.getConfigJson(), profile.isWriteBack() ? 1 : 0, profile.getRemark(),
-                now, profile.getId());
+                profile.isAutoStart() ? 1 : 0, now, profile.getId());
+    }
+
+    /** 只改「自启」标记（档案卡片上的开关，不碰配置内容） */
+    public void updateAutoStart(long id, boolean autoStart, long now) {
+        jdbcTemplate.update(
+                "UPDATE frp_profile SET auto_start = ?, updated_at = ? WHERE id = ?",
+                autoStart ? 1 : 0, now, id);
     }
 
     /** 删除档案 */

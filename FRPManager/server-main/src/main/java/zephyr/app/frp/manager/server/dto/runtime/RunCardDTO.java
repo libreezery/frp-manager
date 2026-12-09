@@ -43,6 +43,9 @@ public class RunCardDTO {
     /** 这套配置里的代理条数（仅 frpc 有意义；frps 为 0） */
     private int proxyCount;
 
+    /** 是否勾选了「自启」（概览卡片上显示标记） */
+    private boolean autoStart;
+
     /** 当前是否在运行 */
     private boolean running;
 

@@ -6,7 +6,7 @@
  *    手动填路径 / 调起本机文件对话框选择 / 直接上传文件（跨平台，无桌面会话也能用）；
  * 3) 存储位置：数据库、托管配置、配置库、上传目录（只读，可复制）；
  * 4) 账号：只放一个「账号设置」按钮，昵称 / 用户名 / 改密都收进弹窗。
- * 程序路径未配置时，进入管理台会弹窗提醒并引导到这里。
+ * 程序路径 frps / frpc 都没配时，进入管理台会弹窗提醒并引导到这里；只配一个角色即可正常使用。
  *
  * —— 分区索引 ——
  * 状态与推导 —— 约 26-77 —— model / platform / exists / avatarInitial / storageRows
@@ -188,10 +188,10 @@ async function copyValue(key, value) {
       :bordered="false"
       class="settings__alert"
     >
-      <template #header>还没有配置完整的运行程序</template>
+      <template #header>还没有配置任何运行程序</template>
       <p class="alert-text">
-        填好 frps 与 frpc 的可执行文件路径才能管理对应的配置；路径可点「选择」直接挑文件，
-        或将程序文件直接「上传」。
+        frps 与 frpc 至少配一个就能管理对应角色的配置（只跑客户端就只配 frpc）。
+        路径可点「选择」直接挑文件，或将程序文件直接「上传」。
       </p>
     </n-alert>
 

@@ -40,4 +40,7 @@ public class ProfileSaveRequest {
     private boolean writeBack;
 
     private String remark;
+
+    /** 是否「自启」（管理台启动时自动拉起 + 后台心跳守护）；null 表示编辑时不改原值，新增时按 false */
+    private Boolean autoStart;
 }

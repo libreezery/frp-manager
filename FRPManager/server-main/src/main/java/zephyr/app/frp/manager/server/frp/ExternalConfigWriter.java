@@ -35,7 +35,8 @@ import zephyr.app.frp.manager.common.util.WorkspacePaths;
  * 1) 只写已存在、可写、格式受支持的普通文件（toml / json），yaml 等一律拒绝，绝不猜格式；
  * 2) 按原扩展名渲染（.toml → TOML 文本，.json → JSON 文本），保证 frp 按扩展名还能读；
  * 3) 覆盖前把原文件复制到 {@code <数据根目录>/configs/backup}，同一文件名只保留最近 10 份；备份失败则放弃写回；
- * 4) 先写同目录临时文件再原子替换，避免 docker 场景下 frp 恰好重启读到半截配置。
+ * 4) 先写同目录临时文件再原子替换，避免 docker 场景下 frp 恰好重启读到半截配置；
+ * 5) 渲染前过一道 {@link ConfigSanitizer}：代理里的 remark 是管理台备注，frp 严格解析会报未知字段。
  *
  * @author BREEZE
  */
@@ -114,10 +115,12 @@ public class ExternalConfigWriter {
         if (format == null) {
             throw BizException.badRequest("该格式暂不支持写回（仅支持 toml / json）：" + target.getFileName());
         }
-        final String text = render(format, config);
+        // 写回前先清洗：代理里的 remark 是管理台备注，frp 严格解析会当成未知字段直接报错
+        final Map<String, Object> safe = ConfigSanitizer.forFrp(config);
+        final String text = render(format, safe);
         if (FORMAT_TOML.equals(format)) {
             // 写回前先自检：这类操作会覆盖用户文件，宁可报错也不能悄悄写坏
-            verifyTomlRoundTrip(text, config);
+            verifyTomlRoundTrip(text, safe);
         }
         final byte[] content = text.getBytes(StandardCharsets.UTF_8);
         backup(target);
